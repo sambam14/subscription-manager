@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Subscription Manager</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <style>
+    :root {--bg:#020617;--card:#0f172a;--border:#1e293b;--text:#e5e7eb;--muted:#94a3b8;--accent:#6366f1;--accent-hover:#4f46e5;}
+    [data-theme="light"] {--bg:#f8fafc;--card:#ffffff;--border:#e5e7eb;--text:#020617;--muted:#475569;--accent:#4f46e5;--accent-hover:#4338ca;}
+    *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;padding:22px}
+    .container{max-width:1200px;margin:auto} header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;margin-bottom:18px} h1{margin:0;font-size:1.8rem} header p{margin:0;color:var(--muted)} .toolbar{display:flex;gap:10px;flex-wrap:wrap} select,button,input{padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--text)} button.primary{background:var(--accent);border:none;font-weight:600;cursor:pointer} button.primary:hover{background:var(--accent-hover)} .grid{display:grid;grid-template-columns:1fr 2fr;gap:18px} .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px} h2{margin-top:0;font-size:1.1rem} label{font-size:.75rem;color:var(--muted);display:block;margin-bottom:4px} table{width:100%;border-collapse:collapse;font-size:.85rem} th,td{padding:10px 8px;text-align:left} th{color:var(--muted);border-bottom:1px solid var(--border)} tr:not(:last-child) td{border-bottom:1px solid var(--border)} .pill{padding:4px 10px;border-radius:999px;font-size:.7rem;background:#1e1b4b;color:#c7d2fe;font-weight:600} .actions button{background:transparent;color:#f87171;border:none;font-size:.75rem;cursor:pointer} .summary{display:flex;justify-content:space-between;border-top:1px solid var(--border);margin-top:12px;padding-top:12px} .warn{color:#f59e0b;font-weight:600} canvas{margin-top:14px} footer{margin-top:32px;text-align:center;color:var(--muted);font-size:.75rem} @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="container" id="app">
+    <header>
+      <div>
+        <h1>Subscription Manager</h1>
+        <p>Track, plan, and export your subscriptions</p>
+      </div>
+      <div class="toolbar">
+        <span id="authStatus" style="font-size:.8rem;color:var(--muted)">Not signed in</span>
+        <button onclick="login()">🔐 Login</button>
+        <button onclick="signup()">🆕 Sign up</button>
+        <button onclick="logout()">🚪 Logout</button>
+        <select id="currency"></select>
+        <button onclick="toggleTheme()">🌓 Theme</button>
+        <button onclick="exportCSV()">📤 CSV</button>
+        <button onclick="exportPDF()">📄 PDF</button>
+      </div>
+    </header>
+    <div class="grid">
+      <div class="card">
+        <h2>Add / Edit</h2>
+        <input type="hidden" id="editIndex" />
+        <label>Name</label><input id="name" placeholder="Netflix" />
+        <label>Type</label><input id="type" placeholder="Streaming" />
+        <label>Price</label><input id="price" type="number" step="0.01" />
+        <label>Billing</label>
+        <select id="billing"><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select>
+        <label>Renewal date</label>
+        <input id="renewal" type="date" />
+        <label><input type="checkbox" id="business" /> Business / Tax deductible</label>
+        <button class="primary" onclick="saveSub()">Save</button>
+        <hr style="border:none;border-top:1px solid var(--border);margin:14px 0" />
+        <label>Monthly budget</label>
+        <input id="budget" type="number" step="0.01" placeholder="e.g. 50" />
+        <button onclick="saveBudget()">Save budget</button>
+        <div id="budgetWarn" class="warn"></div>
+      </div>
+      <div class="card">
+        <h2>Your subscriptions</h2>
+        <table>
+          <thead><tr><th>Name</th><th>Type</th><th>Billing</th><th>Monthly</th><th>Yearly</th><th></th></tr></thead>
+          <tbody id="list"></tbody>
+        </table>
+        <div class="summary"><span>Total monthly</span><strong id="tm"></strong></div>
+        <div class="summary"><span>Total yearly</span><strong id="ty"></strong></div>
+        <canvas id="chart"></canvas>
+        <h3 style="margin-top:16px">Upcoming renewals</h3>
+        <div id="renewals" style="font-size:.85rem;color:var(--muted)"></div>
+      </div>
+    </div>
+    <footer>Created by <strong>Samuel Ford</strong></footer>
+  </div>
+  <script>
+    // Firebase config
+    const firebaseConfig = {
+      apiKey: "AIzaSyAJT6wIiwkVKOjVRP-pKDqOlFSLSnIB33I",
+      authDomain: "subscription-manager-9c22e.firebaseapp.com",
+      projectId: "subscription-manager-9c22e",
+      storageBucket: "subscription-manager-9c22e.firebasestorage.app",
+      messagingSenderId: "327356310464",
+      appId: "1:327356310464:web:b4b2a00b8592d743899e25",
+      measurementId: "G-KDN4KZQM96"
+    };
+    firebase.initializeApp(firebaseConfig);
+
+    const authStatus = document.getElementById('authStatus');
+    const db = firebase.firestore();
+
+    let subs = [];
+    let currency = localStorage.getItem('currency') || '$';
+    let theme = localStorage.getItem('theme') || 'dark';
+    let budget = parseFloat(localStorage.getItem('budget') || '0');
+
+    document.getElementById('currency').value = currency;
+    document.documentElement.dataset.theme = theme==='light'?'light':'dark';
+
+    firebase.auth().onAuthStateChanged(user=>{
+      if(user){
+        authStatus.textContent = 'Signed in as '+user.email;
+        loadSubs(user.uid);
+      } else {
+        authStatus.textContent = 'Not signed in';
+        subs=[]; render();
+      }
+    });
+
+    function login(){ const email=prompt('Email'); const password=prompt('Password'); firebase.auth().signInWithEmailAndPassword(email,password).catch(e=>alert(e.message)); }
+    function signup(){ const email=prompt('Email'); const password=prompt('Password'); firebase.auth().createUserWithEmailAndPassword(email,password).catch(e=>alert(e.message)); }
+    function logout(){ firebase.auth().signOut(); }
+
+    function loadSubs(uid){ db.collection('users').doc(uid).collection('subs').onSnapshot(snap=>{ subs=[]; snap.forEach(doc=>subs.push({id:doc.id,...doc.data()})); render(); }); }
+
+    const name=document.getElementById('name'), type=document.getElementById('type'), price=document.getElementById('price'), billing=document.getElementById('billing'), renewal=document.getElementById('renewal'), business=document.getElementById('business'), editIndex=document.getElementById('editIndex');
+    const tmEl=document.getElementById('tm'), tyEl=document.getElementById('ty'), budgetInput=document.getElementById('budget'), budgetWarn=document.getElementById('budgetWarn'), renewals=document.getElementById('renewals');
+
+    function saveSub(){
+      const user=firebase.auth().currentUser;
+      if(!user)return alert('Please log in to save subscriptions');
+      const s={name:name.value.trim(),type:type.value.trim(),price:parseFloat(price.value),billing:billing.value,renewal:renewal.value||null,business:business.checked};
+      if(!s.name||!s.type||isNaN(s.price))return;
+      if(editIndex.value!==''){ const id=subs[+editIndex.value].id; db.collection('users').doc(user.uid).collection('subs').doc(id).set(s).then(()=>{editIndex.value=''; clearForm();}); } else db.collection('users').doc(user.uid).collection('subs').add(s).then(()=>clearForm());
+    }
+    function editSub(i){const s=subs[i]; name.value=s.name; type.value=s.type; price.value=s.price; billing.value=s.billing; renewal.value=s.renewal||''; business.checked=!!s.business; editIndex.value=i;}
+    function delSub(i){const user=firebase.auth().currentUser; if(!user)return alert('Please log in to remove subscriptions'); const id=subs[i].id; db.collection('users').doc(user.uid).collection('subs').doc(id).delete();}
+    function clearForm(){name.value=type.value=price.value=renewal.value=''; business.checked=false; billing.value='monthly'; editIndex.value='';}
+    function saveBudget(){budget=parseFloat(budgetInput.value||'0'); localStorage.setItem('budget',budget); render();}
+
+    let chart;
+    function render(){
+      const list=document.getElementById('list'); list.innerHTML=''; let tm=0, ty=0; const byType={}; const upcoming=[];
+      subs.forEach((s,i)=>{
+        const m=s.billing==='monthly'?s.price:s.price/12; const y=s.billing==='yearly'?s.price:s.price*12;
+        tm+=m; ty+=y; byType[s.type]=(byType[s.type]||0)+y;
+        if(s.renewal){const d=new Date(s.renewal); if((d-new Date())/86400000<=30) upcoming.push(`${s.name} renews on ${s.renewal}`);}
+        list.innerHTML+=`<tr><td>${s.name}${s.business?' 🧾':''}</td><td>${s.type}</td><td><span class='pill'>${s.billing}</span></td><td>${currency}${m.toFixed(2)}</td><td>${currency}${y.toFixed(2)}</td><td class='actions'><button onclick='editSub(${i})'>Edit</button><button onclick='delSub(${i})'>Remove</button></td></tr>`;
+      });
+      tmEl.textContent=currency+tm.toFixed(2); tyEl.textContent=currency+ty.toFixed(2);
+      budgetWarn.textContent=budget>0&&tm>budget?'⚠ Over monthly budget':'';
+      renewals.textContent=upcoming.join(' • ')||'No upcoming renewals'; drawChart(byType);
+    }
+    function drawChart(data){const ctx=document.getElementById('chart'); if(chart) chart.destroy(); chart=new Chart(ctx,{type:'doughnut',data:{labels:Object.keys(data),datasets:[{data:Object.values(data)}]},options:{plugins:{legend:{labels:{color:getComputedStyle(document.body).color}}}}});}
+    render();
+
+    function toggleTheme(){theme=theme==='light'?'dark':'light'; localStorage.setItem('theme',theme); document.documentElement.dataset.theme=theme==='light'?'light':'dark';}
+
+    function exportCSV(){const rows=[['Name','Type','Billing','Price','Business','Renewal']].concat(subs.map(s=>[s.name,s.type,s.billing,s.price,s.business?'Yes':'No',s.renewal||''])); const csv=rows.map(r=>r.join(',')).join('\n'); download('subscriptions.csv',csv,'text/csv');}
+    function exportPDF(){const w=window.open('','_blank'); w.document.write('<h1>Subscriptions</h1><pre>'+subs.map(s=>`${s.name} - ${currency}${s.price}`).join('\n')+'</pre>'); w.print();}
+    function download(name,content,type){const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([content],{type})); a.download=name; a.click();}
+  </script>
+</body>
+</html>
